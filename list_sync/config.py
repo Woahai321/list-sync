@@ -321,6 +321,11 @@ def load_env_lists() -> bool:
             # Fallback to environment if ConfigManager fails
             get_list_setting = lambda key: os.getenv(key.upper(), '')
         
+        # Lists added from configuration are requested as the configured
+        # OVERSEERR_USER_ID. Falling back to save_list_id's default ("1") made
+        # every request come from the admin user, whose requests are auto-approved.
+        default_user_id = str(get_list_setting('overseerr_user_id') or os.getenv('OVERSEERR_USER_ID') or '1')
+        
         # Get existing lists from database to avoid duplicates
         existing_lists = load_list_ids()
         existing_set = {(list_info['type'], list_info['id']) for list_info in existing_lists}
@@ -331,9 +336,9 @@ def load_env_lists() -> bool:
         def add_list_if_new(list_id: str, list_type: str):
             nonlocal lists_added
             if (list_type, list_id) not in existing_set:
-                save_list_id(list_id, list_type)
+                save_list_id(list_id, list_type, user_id=default_user_id)
                 lists_added = True
-                logging.info(f"Added new {list_type.upper()} list: {list_id}")
+                logging.info(f"Added new {list_type.upper()} list: {list_id} (requester user {default_user_id})")
                 print(f"✅ Added new {list_type.upper()} list: {list_id}")
             else:
                 logging.info(f"Skipping existing {list_type.upper()} list: {list_id}")
