@@ -2197,7 +2197,8 @@ async def test_trakt_client_id(data: dict):
             }
         
         # Validate Trakt Client ID format first
-        # Trakt Client IDs are typically hex strings (alphanumeric lowercase)
+        # Older Trakt Client IDs are 64-char lowercase hex strings; newer ones are
+        # shorter mixed-case alphanumeric strings (may include '-' or '_').
         # They can vary in length but should be at least 16 characters
         import re
         
@@ -2208,12 +2209,11 @@ async def test_trakt_client_id(data: dict):
                 "error": "Invalid Trakt Client ID format. Client ID is too short (minimum 16 characters)."
             }
         
-        # Check if it contains only valid hex characters (0-9, a-f)
-        # Trakt Client IDs are typically lowercase hex strings
-        if not re.match(r'^[a-f0-9]+$', trakt_client_id.lower()):
+        # Accept both the legacy hex format and the newer mixed-case format
+        if not re.match(r'^[A-Za-z0-9_-]+$', trakt_client_id):
             return {
                 "valid": False,
-                "error": "Invalid Trakt Client ID format. Client ID should contain only hexadecimal characters (0-9, a-f)."
+                "error": "Invalid Trakt Client ID format. Client ID should contain only letters, digits, hyphens and underscores."
             }
         
         # Test Trakt API with an endpoint that validates the Client ID
@@ -2253,6 +2253,13 @@ async def test_trakt_client_id(data: dict):
                 return {
                     "valid": False,
                     "error": "Invalid Trakt Client ID. The API returned unauthorized. Please check your Client ID."
+                }
+            
+            # Trakt now answers 403 Forbidden to an unknown or revoked Client ID
+            if response.status_code == 403:
+                return {
+                    "valid": False,
+                    "error": "Trakt rejected this Client ID (403 Forbidden). Copy the Client ID (not the Client Secret) from https://trakt.tv/oauth/applications."
                 }
             
             # If we get 400, it's likely an invalid request format or Client ID
@@ -2446,13 +2453,13 @@ async def save_step2_configuration(data: dict):
         
         # Test Trakt Client ID if no errors so far
         if not errors and trakt_client_id:
-            # Validate format first - check for valid hex string
+            # Validate format first (legacy hex or newer mixed-case alphanumeric IDs)
             import re
             if len(trakt_client_id) < 16:
                 errors['trakt_client_id'] = 'Invalid Trakt Client ID format. Client ID is too short (minimum 16 characters).'
                 logging.error("Trakt Client ID validation failed: Too short")
-            elif not re.match(r'^[a-f0-9]+$', trakt_client_id.lower()):
-                errors['trakt_client_id'] = 'Invalid Trakt Client ID format. Client ID should contain only hexadecimal characters (0-9, a-f).'
+            elif not re.match(r'^[A-Za-z0-9_-]+$', trakt_client_id):
+                errors['trakt_client_id'] = 'Invalid Trakt Client ID format. Client ID should contain only letters, digits, hyphens and underscores.'
                 logging.error("Trakt Client ID validation failed: Invalid format")
             else:
                 try:
@@ -2485,6 +2492,10 @@ async def save_step2_configuration(data: dict):
                             # Can't parse error, assume invalid Client ID
                             errors['trakt_client_id'] = 'Invalid Trakt Client ID. The API returned unauthorized. Please check your Client ID.'
                             logging.error("Trakt Client ID validation failed: Unauthorized")
+                    elif response.status_code == 403:
+                        # Trakt now answers 403 Forbidden to an unknown or revoked Client ID
+                        errors['trakt_client_id'] = 'Trakt rejected this Client ID (403 Forbidden). Copy the Client ID (not the Client Secret) from https://trakt.tv/oauth/applications.'
+                        logging.error("Trakt Client ID validation failed: Forbidden")
                     elif response.status_code == 400:
                         errors['trakt_client_id'] = 'Invalid Trakt Client ID format. Please check your Client ID.'
                         logging.error("Trakt Client ID validation failed: Bad request")
